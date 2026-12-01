@@ -131,7 +131,7 @@ def head(slide, title, w=12.0):
 
 def cards(slide, items, origin=(0.6, 1.4), size=(5.85, 2.35), gap=(6.1, 2.5), cols=2):
     for i, item in enumerate(items):
-        title, body = item[-2], item[-1]
+        n, title, body = item[0], item[-2], item[-1]
         x = origin[0] + (i % cols) * gap[0]
         y = origin[1] + (i // cols) * gap[1]
         navy = i % 2 == 1 or i in (1, 2, 5, 6)
@@ -139,16 +139,17 @@ def cards(slide, items, origin=(0.6, 1.4), size=(5.85, 2.35), gap=(6.1, 2.5), co
         c1 = WHITE if navy else NAVY
         c2 = SOFT if navy else INK
         rect(slide, x, y, size[0], size[1], fill, adj=0.08)
-        add_text(slide, x + 0.22, y + 0.22, size[0] - 0.4, 0.45, title, size=18, color=c1, name=SERIF)
-        add_text(slide, x + 0.22, y + 0.72, size[0] - 0.4, size[1] - 0.9, body, size=14, color=c2)
+        add_text(slide, x + 0.22, y + 0.12, 1.4, 0.32, n, size=14, color=c1, bold=True)
+        add_text(slide, x + 0.22, y + 0.44, size[0] - 0.4, 0.4, title, size=18, color=c1, name=SERIF)
+        add_text(slide, x + 0.22, y + 0.9, size[0] - 0.4, size[1] - 1.05, body, size=14, color=c2)
 
 
 def numbered(slide, lines, l=0.7, t=1.35, w=11.8):
     y = t
-    for text in lines:
-        rect(slide, l, y + 0.18, 0.18, 0.18, NAVY, rounded=True, adj=0.5)
-        add_text(slide, l + 0.4, y, w, 0.6, text, size=16, color=INK)
-        y += 0.72
+    for i, text in enumerate(lines, 1):
+        add_text(slide, l, y, 0.7, 0.5, f"{i:02d}", size=16, color=NAVY, bold=True)
+        add_text(slide, l + 0.85, y, w, 0.55, text, size=16, color=INK)
+        y += 0.7
     return y
 
 
