@@ -72,6 +72,28 @@
       border: 1px solid var(--line);
       padding: 12px;
       overflow-x: auto;
+      margin: 12px 0 20px;
+    }
+    .chart h3 {
+      margin: 0 0 8px;
+      font-size: 15px;
+      font-weight: 650;
+    }
+    .chart.tall svg { min-height: 340px; }
+    .legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px 16px;
+      margin-top: 8px;
+      font-size: 13px;
+      color: var(--muted);
+    }
+    .legend i {
+      display: inline-block;
+      width: 14px;
+      height: 3px;
+      margin-right: 6px;
+      vertical-align: middle;
     }
     svg { display: block; width: 100%; height: auto; }
     label { font-size: 14px; }
@@ -88,6 +110,22 @@
   <main>
     <h1>Отдел исполнения</h1>
     <p>Сводный отчёт по Kol_voMan, июнь 2025 – декабрь 2026. Источник: скриншоты BI-дашборда «Сводная по сотрудникам». Июнь 2025 — 1–29 июня, декабрь 2026 — 1–23 декабря.</p>
+
+    <h2>Общее число задач</h2>
+    <p>Итог Kol_voMan по месяцам, как на дашборде.</p>
+    <div class="chart" id="total-chart"></div>
+
+    <h2>Общее число задач, шаблоны и отправка документов</h2>
+    <p>Три линии на одном графике: итог месяца, «подготовить шаблоны» и «отправка документов».</p>
+    <div class="chart" id="compare-chart"></div>
+
+    <h2>Подготовка шаблонов по людям</h2>
+    <p>Отдельная линия на каждого исполнителя, который готовил шаблоны. Пустой месяц означает, что человека нет в отчёте.</p>
+    <div class="chart" id="people-templates-chart"></div>
+
+    <h2>Общий объём и подготовка шаблонов по ключевым исполнителям</h2>
+    <p>На каждом графике две линии: общий объём задач человека и его подготовка шаблонов.</p>
+    <div id="person-charts"></div>
 
     <h2>Подготовка протоколов и шаблонов</h2>
     <div class="note">
@@ -115,7 +153,7 @@
     </table>
 
     <h2>Функции и типы задач</h2>
-    <p>Выберите функцию. График показывает объём этой функции по месяцам, таблица — кто её выполнял.</p>
+    <p>Выберите вид работы. На одном графике несколько линий: итог функции по отделу и объём ключевых исполнителей. Таблица ниже показывает, кто выполнял выбранную функцию в выбранном месяце.</p>
     <div class="toolbar" id="task-buttons"></div>
     <div class="chart" id="task-chart"></div>
     <div class="controls">
@@ -151,35 +189,123 @@
       return Math.round(n).toLocaleString("ru-RU");
     }
 
-    function lineChart(el, labels, values, yLabel, decimals) {
-      const w = 1100, h = 280, padL = 64, padR = 16, padT = 16, padB = 48;
-      const max = Math.max(...values, 1);
+    const COLORS = ["#1f4e79", "#b45309", "#0f766e", "#7c3aed", "#be123c", "#365314", "#0369a1", "#a16207", "#4338ca", "#9f1239"];
+    const FOCUS = ["Фаина Васильева", "Алёна Карпа", "Алёна Бичаева", "Елена Дулгерова", "Наталья Саблина"];
+
+    function multiLineChart(el, labels, series, yLabel, tall) {
+      const w = 1100, h = tall ? 380 : 300, padL = 64, padR = 16, padT = 18, padB = 52;
+      const nums = series.flatMap((item) => item.values.filter((v) => v !== null));
+      const max = Math.max(...nums, 1);
       const innerW = w - padL - padR;
       const innerH = h - padT - padB;
       const x = (i) => padL + (labels.length === 1 ? innerW / 2 : (i * innerW) / (labels.length - 1));
       const y = (v) => padT + innerH - (v / max) * innerH;
-      const tick = (v) => decimals ? v.toLocaleString("ru-RU", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) : fmt(v);
-      const points = values.map((v, i) => x(i) + "," + y(v)).join(" ");
       const ticks = [0, 0.5, 1].map((t) => {
         const v = max * t;
         const yy = y(v);
         return `<line x1="${padL}" y1="${yy}" x2="${w - padR}" y2="${yy}" stroke="#e4ddd2"/>
-          <text x="${padL - 8}" y="${yy + 4}" text-anchor="end" font-size="11" fill="#5c6773">${tick(v)}</text>`;
+          <text x="${padL - 8}" y="${yy + 4}" text-anchor="end" font-size="11" fill="#5c6773">${fmt(v)}</text>`;
       }).join("");
-      const dots = values.map((v, i) => `<circle cx="${x(i)}" cy="${y(v)}" r="3.5" fill="#1f4e79"/>
-        <text x="${x(i)}" y="${h - 28}" text-anchor="middle" font-size="10" fill="#5c6773" transform="rotate(-40 ${x(i)} ${h - 28})">${labels[i]}</text>`).join("");
-      el.innerHTML = `<svg viewBox="0 0 ${w} ${h}" role="img" aria-label="${yLabel}">
-        <text x="16" y="16" font-size="12" fill="#5c6773">${yLabel}</text>
+      const monthLabels = labels.map((label, i) => `<text x="${x(i)}" y="${h - 28}" text-anchor="middle" font-size="10" fill="#5c6773" transform="rotate(-40 ${x(i)} ${h - 28})">${label}</text>`).join("");
+      const lines = series.map((item, s) => {
+        const color = item.color || COLORS[s % COLORS.length];
+        const parts = [];
+        let current = [];
+        item.values.forEach((v, i) => {
+          if (v === null) {
+            if (current.length) parts.push(current);
+            current = [];
+          } else current.push(x(i) + "," + y(v));
+        });
+        if (current.length) parts.push(current);
+        return parts.map((pts) => `<polyline fill="none" stroke="${color}" stroke-width="2" points="${pts.join(" ")}"/>`).join("");
+      }).join("");
+      const legend = series.map((item, s) => {
+        const color = item.color || COLORS[s % COLORS.length];
+        return `<span><i style="background:${color}"></i>${item.name}</span>`;
+      }).join("");
+      el.innerHTML = `<h3>${yLabel}</h3><svg viewBox="0 0 ${w} ${h}" role="img" aria-label="${yLabel}">
         ${ticks}
-        <polyline fill="none" stroke="#1f4e79" stroke-width="2" points="${points}"/>
-        ${dots}
-      </svg>`;
+        ${lines}
+        ${monthLabels}
+      </svg><div class="legend">${legend}</div>`;
     }
 
-    lineChart(
+    function personValue(month, name, task) {
+      const row = month.rows.find((item) => item.name === name);
+      if (!row) return null;
+      if (!task) return parseDisplay(row.total);
+      const idx = month.tasks.indexOf(task);
+      if (idx < 0) return null;
+      return parseDisplay(row.cells[idx]);
+    }
+
+    function monthTask(month, task) {
+      const idx = month.tasks.indexOf(task);
+      if (idx < 0) return null;
+      return parseDisplay(month.colTotals[idx]);
+    }
+
+    const monthLabels = DATA.months.map((month) => month.short);
+    multiLineChart(
+      document.getElementById("total-chart"),
+      monthLabels,
+      [{ name: "Общее число задач", values: DATA.months.map((month) => parseDisplay(month.total)), color: COLORS[0] }],
+      "Общее число задач, Kol_voMan"
+    );
+    multiLineChart(
+      document.getElementById("compare-chart"),
+      monthLabels,
+      [
+        { name: "Общее число задач", values: DATA.months.map((month) => parseDisplay(month.total)), color: COLORS[0] },
+        { name: "Подготовить шаблоны", values: DATA.months.map((month) => monthTask(month, "подготовить шаблоны")), color: COLORS[1] },
+        { name: "Отправка документов", values: DATA.months.map((month) => monthTask(month, "отправка документов")), color: COLORS[2] },
+      ],
+      "Общее число задач, шаблоны и отправка документов, Kol_voMan"
+    );
+
+    const templatePeople = [];
+    DATA.months.forEach((month) => {
+      month.rows.forEach((row) => {
+        const value = personValue(month, row.name, "подготовить шаблоны");
+        if (value && value > 3 && !templatePeople.includes(row.name) && !["Ольга Смолкина", "Екатерина Немцова", "Юлия Франтова"].includes(row.name)) {
+          templatePeople.push(row.name);
+        }
+      });
+    });
+    multiLineChart(
+      document.getElementById("people-templates-chart"),
+      monthLabels,
+      templatePeople.map((name, i) => ({
+        name,
+        color: COLORS[i % COLORS.length],
+        values: DATA.months.map((month) => personValue(month, name, "подготовить шаблоны")),
+      })),
+      "Подготовка шаблонов по людям, Kol_voMan",
+      true
+    );
+
+    const personHost = document.getElementById("person-charts");
+    FOCUS.forEach((name) => {
+      const box = document.createElement("div");
+      box.className = "chart tall";
+      personHost.appendChild(box);
+      multiLineChart(
+        box,
+        monthLabels,
+        [
+          { name: "Общий объём задач", values: DATA.months.map((month) => personValue(month, name, null)), color: COLORS[0] },
+          { name: "Подготовить шаблоны", values: DATA.months.map((month) => personValue(month, name, "подготовить шаблоны")), color: COLORS[1] },
+        ],
+        name + ": общий объём и подготовка шаблонов, Kol_voMan",
+        true
+      );
+    });
+
+    multiLineChart(
       document.getElementById("protocol-chart"),
       DATA.protocols.map((p) => p.short),
-      DATA.protocols.map((p) => p.average),
+      [{ name: "Среднее на исполнителя", values: DATA.protocols.map((p) => p.average), color: COLORS[0] }],
       "Среднее число шаблонов на исполнителя"
     );
 
@@ -216,14 +342,27 @@
 
     function renderTask() {
       const labels = [];
-      const values = [];
+      const months = [];
       DATA.months.forEach((month) => {
         const value = taskValue(month, selectedTask);
         if (value === null) return;
         labels.push(month.short);
-        values.push(value);
+        months.push(month);
       });
-      lineChart(document.getElementById("task-chart"), labels, values, selectedTask + ", Kol_voMan");
+      multiLineChart(
+        document.getElementById("task-chart"),
+        labels,
+        [
+          { name: "Итого по функции", values: months.map((month) => taskValue(month, selectedTask)), color: COLORS[0] },
+          ...FOCUS.map((name, i) => ({
+            name,
+            color: COLORS[i + 1],
+            values: months.map((month) => personValue(month, name, selectedTask)),
+          })),
+        ],
+        selectedTask + ": итог и ключевые исполнители, Kol_voMan",
+        true
+      );
 
       const month = DATA.months.find((m) => m.id === monthSelect.value);
       const idx = month.tasks.indexOf(selectedTask);
